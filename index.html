@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Square Photo Gallery Widget</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400&family=Noto+Sans+KR:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --bg-color: #ffffff;
+      --grid-cols: 3;
+      --grid-gap: 3px;
+      --tile-radius: 0px;
+      --tile-bg: #f1f1ef;
+      --muted-ink: #767672;
+      --serif: "Libre Baskerville", Georgia, "Times New Roman", serif;
+      --sans: "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      min-height: 100%;
+      background-color: var(--bg-color);
+      font-family: var(--sans);
+      overflow-x: hidden;
+      overflow-y: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    html::-webkit-scrollbar,
+    body::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* 3열 1:1 정사각형 · 직각 · 얇은 흰 간격 갤러리 */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
+      gap: var(--grid-gap);
+      width: 100%;
+      max-width: none;
+      background-color: var(--bg-color);
+    }
+
+    .tile {
+      position: relative;
+      display: block;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      border: 0;
+      border-radius: var(--tile-radius);
+      padding: 0;
+      background-color: var(--tile-bg);
+      cursor: pointer;
+      appearance: none;
+      -webkit-appearance: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .tile:focus-visible {
+      outline: 2px solid #1d1d1d;
+      outline-offset: -2px;
+      z-index: 2;
+    }
+
+    .tile img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .tile::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0);
+      transition: background-color 0.24s ease;
+      pointer-events: none;
+    }
+
+    .tile:hover img {
+      transform: scale(1.03);
+    }
+
+    .tile:hover::after {
+      background: rgba(0, 0, 0, 0.08);
+    }
+
+    /* 우측 하단 여러 장 묶음(캐러셀) 흰색 아이콘 배지 */
+    .multi-badge {
+      position: absolute;
+      right: clamp(6px, 2.2vw, 10px);
+      bottom: clamp(6px, 2.2vw, 10px);
+      width: clamp(16px, 4.4vw, 22px);
+      height: clamp(16px, 4.4vw, 22px);
+      pointer-events: none;
+      z-index: 2;
+      filter: drop-shadow(0 1px 2.5px rgba(0, 0, 0, 0.45));
+    }
+
+    /* 이미지 파일명이 틀렸거나 아직 업로드되지 않았을 때 표시 */
+    .tile-missing {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 10px;
+      text-align: center;
+      color: var(--muted-ink);
+      background-color: #f2f2f0;
+      font-family: var(--serif);
+    }
+
+    .tile-missing .missing-num {
+      font-size: clamp(11px, 2.8vw, 14px);
+      letter-spacing: 0.06em;
+      color: #555550;
+    }
+
+    .tile-missing .missing-name {
+      font-family: var(--sans);
+      font-size: clamp(9.5px, 2vw, 11px);
+      color: #8a8a85;
+      word-break: break-all;
+      line-height: 1.3;
+    }
+
+    /* 클릭 시 확대 보기 (라이트박스) */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(16, 16, 16, 0.88);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.22s ease, visibility 0.22s ease;
+    }
+
+    .lightbox.open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .lb-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      padding: 28px 46px 34px;
+      touch-action: pan-y;
+    }
+
+    .lb-img {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      user-select: none;
+      -webkit-user-drag: none;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
+      transition: opacity 0.16s ease;
+    }
+
+    .lb-btn {
+      position: fixed;
+      border: 0;
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 0.16s ease, transform 0.12s ease;
+      appearance: none;
+      -webkit-appearance: none;
+      z-index: 102;
+    }
+
+    .lb-btn:hover {
+      background: rgba(255, 255, 255, 0.26);
+    }
+
+    .lb-btn:active {
+      transform: scale(0.92);
+    }
+
+    .lb-close {
+      top: 12px;
+      right: 12px;
+      width: 30px;
+      height: 30px;
+    }
+
+    .lb-prev {
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    .lb-next {
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    .lb-prev:active,
+    .lb-next:active {
+      transform: translateY(-50%) scale(0.92);
+    }
+
+    .lb-btn[hidden] {
+      display: none !important;
+    }
+
+    .lb-counter {
+      position: fixed;
+      top: 15px;
+      left: 14px;
+      font-family: var(--serif);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: rgba(255, 255, 255, 0.85);
+      font-variant-numeric: tabular-nums;
+      z-index: 102;
+    }
+
+    .lb-caption {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: calc(100% - 80px);
+      font-family: var(--sans);
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.88);
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      z-index: 102;
+      pointer-events: none;
+    }
+
+    .lb-dots {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      z-index: 102;
+    }
+
+    .lb-dots.with-caption {
+      bottom: 30px;
+    }
+
+    .lb-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.35);
+      transition: background-color 0.16s ease, transform 0.16s ease;
+    }
+
+    .lb-dot.active {
+      background: #ffffff;
+      transform: scale(1.25);
+    }
+
+    @media (max-width: 480px) {
+      .lb-stage {
+        padding: 36px 14px 40px;
+      }
+      .lb-prev,
+      .lb-next {
+        width: 28px;
+        height: 28px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tile img,
+      .tile::after,
+      .lightbox,
+      .lb-img {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main id="galleryGrid" class="gallery-grid" aria-label="정사각형 3열 사진 갤러리"></main>
+
+  <!-- 클릭 시 확대 보기 (라이트박스) -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="사진 확대 보기" aria-hidden="true">
+    <span id="lbCounter" class="lb-counter" hidden></span>
+
+    <button id="lbClose" class="lb-btn lb-close" type="button" aria-label="닫기 (Esc)">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <path d="M3.5 3.5 L12.5 12.5 M12.5 3.5 L3.5 12.5"></path>
+      </svg>
+    </button>
+
+    <button id="lbPrev" class="lb-btn lb-prev" type="button" aria-label="이전 사진" hidden>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10 3.2 L5.2 8 L10 12.8"></path>
+      </svg>
+    </button>
+
+    <div id="lbStage" class="lb-stage">
+      <img id="lbImg" class="lb-img" alt="확대된 갤러리 사진" />
+    </div>
+
+    <button id="lbNext" class="lb-btn lb-next" type="button" aria-label="다음 사진" hidden>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6 3.2 L10.8 8 L6 12.8"></path>
+      </svg>
+    </button>
+
+    <div id="lbDots" class="lb-dots" hidden></div>
+    <div id="lbCaption" class="lb-caption" hidden></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // [내 사진 넣는 방법]
+    // 1) GitHub 저장소에 사진 파일(예: 01.jpg, 02-1.jpg, 02-2.jpg ...)을
+    //    index.html 바로 옆에 업로드합니다. (대소문자·확장자 정확히 일치!)
+    //    ※ 아이폰 .heic 파일은 브라우저에서 안 보이므로 .jpg / .png / .webp로 저장하세요.
+    // 2) 아래 GALLERY_ITEMS 목록 안의 placeholder(...) 부분을 실제 파일명으로 바꿉니다.
+    //    - 사진 1장 칸:     { images: ["01.jpg"] }
+    //    - 여러 장 묶음 칸: { images: ["02-1.jpg", "02-2.jpg", "02-3.jpg"] }
+    //      → 우측 하단에 여러 장 아이콘이 자동으로 붙고, 클릭 후 좌우 화살표로 넘겨봅니다.
+    //    - 인물 위쪽이 잘릴 때: { images: ["03.jpg"], pos: "center top" }
+    //    - 확대 창 설명 추가:   { images: ["01.jpg"], caption: "2026. 12. 19" }
+    //    - 외부 링크 연결:     { images: ["01.jpg"], link: "https://..." } (클릭 시 이동)
+    //
+    // [노션 임베드 주소 뒤에 붙여 쓰는 옵션]
+    // - ?cols=3              열 개수 (기본 3)
+    // - ?gap=3               사진 사이 간격 px (기본 3)
+    // - ?radius=0            모서리 둥글기 px (기본 0, 완전 직각)
+    // - ?bg=ffffff           배경색 (투명은 ?bg=transparent, 다크모드는 ?bg=191919)
+    // =========================================================================
+
+    // 기본 미리보기용 모노톤 자리표시 이미지 (외부 URL 없이 즉시 표시됨)
+    function placeholder(label, sub, tone = "#efefec") {
+      const safeLabel = String(label).replace(/[<>&"]/g, "");
+      const safeSub = String(sub).replace(/[<>&"]/g, "");
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">` +
+        `<rect width="400" height="400" fill="${tone}"/>` +
+        `<rect x="18" y="18" width="364" height="364" fill="none" stroke="#d5d5d0" stroke-width="1"/>` +
+        `<text x="200" y="196" text-anchor="middle" font-family="Georgia, serif" font-size="30" fill="#4f4f4b" letter-spacing="2">${safeLabel}</text>` +
+        `<text x="200" y="228" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#8b8b85" letter-spacing="0.5">${safeSub}</text>` +
+        `</svg>`;
+      return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+    }
+
+    // ▼ 여기만 내 사진 파일명(또는 https:// 이미지 주소)으로 교체하세요! ▼
+    const GALLERY_ITEMS = [
+      {
+        images: [placeholder("01", "01.jpg", "#f3f3f1")],
+        // 예: images: ["01.jpg"],
+      },
+      {
+        // 여러 장을 넣으면 우측 하단에 묶음(캐러셀) 아이콘이 자동으로 표시됩니다.
+        images: [
+          placeholder("02 · 1", "02-1.jpg", "#e8e8e5"),
+          placeholder("02 · 2", "02-2.jpg", "#deded9"),
+        ],
+        // 예: images: ["02-1.jpg", "02-2.jpg"],
+      },
+      {
+        images: [placeholder("03", "03.jpg", "#ededeb")],
+        // 예: images: ["03.jpg"], pos: "center top",
+      },
+      {
+        images: [placeholder("04", "04.jpg", "#e7e7e4")],
+        // 예: images: ["04.jpg"],
+      },
+      {
+        images: [placeholder("05", "05.jpg", "#f0f0ed")],
+        // 예: images: ["05.jpg"],
+      },
+      {
+        images: [placeholder("06", "06.jpg", "#e4e4e0")],
+        // 예: images: ["06.jpg"],
+      },
+    ];
+
+    // =========================================================================
+    // URL 옵션 적용
+    // =========================================================================
+    const params = new URLSearchParams(window.location.search);
+
+    const colsParam = parseInt(params.get("cols") || "", 10);
+    if (!Number.isNaN(colsParam) && colsParam >= 1 && colsParam <= 8) {
+      document.documentElement.style.setProperty("--grid-cols", String(colsParam));
+    }
+
+    const gapParam = parseInt(params.get("gap") || "", 10);
+    if (!Number.isNaN(gapParam) && gapParam >= 0 && gapParam <= 32) {
+      document.documentElement.style.setProperty("--grid-gap", gapParam + "px");
+    }
+
+    const radiusParam = parseInt(params.get("radius") || "", 10);
+    if (!Number.isNaN(radiusParam) && radiusParam >= 0 && radiusParam <= 24) {
+      document.documentElement.style.setProperty("--tile-radius", radiusParam + "px");
+    }
+
+    const bgParam = params.get("bg");
+    if (bgParam) {
+      const safeBg = bgParam.toLowerCase() === "transparent"
+        ? "transparent"
+        : (/^#?[0-9a-fA-F]{3,8}$/.test(bgParam)
+          ? (bgParam.startsWith("#") ? bgParam : "#" + bgParam)
+          : "#ffffff");
+      document.documentElement.style.setProperty("--bg-color", safeBg);
+    }
+
+    // =========================================================================
+    // 격자 렌더링 + 여러 장 배지 아이콘 + 누락 파일 안내
+    // =========================================================================
+    const MULTI_BADGE_SVG =
+      '<svg class="multi-badge" viewBox="0 0 24 24" aria-hidden="true">' +
+      '<rect x="3" y="7" width="14" height="14" rx="2.6" fill="#ffffff"></rect>' +
+      '<path d="M8 4.2 H18.2 A2.6 2.6 0 0 1 20.8 6.8 V17" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"></path>' +
+      '</svg>';
+
+    const gridEl = document.getElementById("galleryGrid");
+
+    function renderGrid() {
+      gridEl.innerHTML = "";
+      GALLERY_ITEMS.forEach((item, idx) => {
+        const imgs = Array.isArray(item.images) ? item.images.filter(Boolean) : [];
+        if (imgs.length === 0) return;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tile";
+        btn.setAttribute(
+          "aria-label",
+          item.caption
+            ? `${item.caption} (${imgs.length}장)`
+            : `갤러리 사진 ${idx + 1} (${imgs.length}장)`
+        );
+
+        const img = document.createElement("img");
+        img.src = imgs[0];
+        img.alt = item.caption || `갤러리 사진 ${idx + 1}`;
+        img.loading = idx < 6 ? "eager" : "lazy";
+        img.decoding = "async";
+        if (item.pos) img.style.objectPosition = item.pos;
+
+        img.addEventListener("error", () => {
+          img.style.display = "none";
+          const fallback = document.createElement("div");
+          fallback.className = "tile-missing";
+          const numSpan = document.createElement("span");
+          numSpan.className = "missing-num";
+          numSpan.textContent = String(idx + 1).padStart(2, "0");
+          const nameSpan = document.createElement("span");
+          nameSpan.className = "missing-name";
+          nameSpan.textContent = imgs[0].startsWith("data:") ? "이미지 오류" : imgs[0];
+          fallback.appendChild(numSpan);
+          fallback.appendChild(nameSpan);
+          btn.appendChild(fallback);
+        });
+
+        btn.appendChild(img);
+
+        if (imgs.length > 1) {
+          btn.insertAdjacentHTML("beforeend", MULTI_BADGE_SVG);
+        }
+
+        btn.addEventListener("click", () => {
+          if (item.link) {
+            window.open(item.link, "_blank", "noopener,noreferrer");
+            return;
+          }
+          openLightbox(idx, 0, btn);
+        });
+
+        gridEl.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // 확대 보기 (라이트박스) — 키보드(← → Esc) 및 터치 스와이프 지원
+    // =========================================================================
+    const lbEl = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lbImg");
+    const lbCounter = document.getElementById("lbCounter");
+    const lbClose = document.getElementById("lbClose");
+    const lbPrev = document.getElementById("lbPrev");
+    const lbNext = document.getElementById("lbNext");
+    const lbDots = document.getElementById("lbDots");
+    const lbCaption = document.getElementById("lbCaption");
+    const lbStage = document.getElementById("lbStage");
+
+    let activeItemIdx = -1;
+    let activeSlideIdx = 0;
+    let lastTriggerEl = null;
+
+    function updateLightboxSlide() {
+      const item = GALLERY_ITEMS[activeItemIdx];
+      if (!item) return;
+      const imgs = item.images || [];
+      const total = imgs.length;
+
+      lbImg.style.opacity = "0";
+      lbImg.src = imgs[activeSlideIdx];
+      lbImg.alt = item.caption || `갤러리 사진 ${activeItemIdx + 1} - ${activeSlideIdx + 1}`;
+      lbImg.onload = () => {
+        lbImg.style.opacity = "1";
+      };
+      if (lbImg.complete) lbImg.style.opacity = "1";
+
+      const isMulti = total > 1;
+      lbPrev.hidden = !isMulti;
+      lbNext.hidden = !isMulti;
+      lbCounter.hidden = !isMulti;
+      lbDots.hidden = !isMulti;
+
+      if (isMulti) {
+        lbCounter.textContent = `${activeSlideIdx + 1} / ${total}`;
+        lbDots.innerHTML = "";
+        for (let i = 0; i < total; i++) {
+          const d = document.createElement("span");
+          d.className = "lb-dot" + (i === activeSlideIdx ? " active" : "");
+          lbDots.appendChild(d);
+        }
+      }
+
+      if (item.caption) {
+        lbCaption.textContent = item.caption;
+        lbCaption.hidden = false;
+        lbDots.classList.add("with-caption");
+      } else {
+        lbCaption.hidden = true;
+        lbDots.classList.remove("with-caption");
+      }
+    }
+
+    function openLightbox(itemIdx, slideIdx = 0, triggerEl = null) {
+      activeItemIdx = itemIdx;
+      activeSlideIdx = slideIdx;
+      lastTriggerEl = triggerEl;
+      updateLightboxSlide();
+      lbEl.classList.add("open");
+      lbEl.setAttribute("aria-hidden", "false");
+      lbClose.focus();
+    }
+
+    function closeLightbox() {
+      lbEl.classList.remove("open");
+      lbEl.setAttribute("aria-hidden", "true");
+      if (lastTriggerEl && typeof lastTriggerEl.focus === "function") {
+        lastTriggerEl.focus();
+      }
+    }
+
+    function stepSlide(delta) {
+      const item = GALLERY_ITEMS[activeItemIdx];
+      if (!item || !item.images || item.images.length <= 1) return;
+      const total = item.images.length;
+      activeSlideIdx = (activeSlideIdx + delta + total) % total;
+      updateLightboxSlide();
+    }
+
+    lbClose.addEventListener("click", closeLightbox);
+    lbPrev.addEventListener("click", (e) => {
+      e.stopPropagation();
+      stepSlide(-1);
+    });
+    lbNext.addEventListener("click", (e) => {
+      e.stopPropagation();
+      stepSlide(1);
+    });
+
+    lbStage.addEventListener("click", (e) => {
+      if (e.target === lbStage) closeLightbox();
+    });
+
+    // 모바일/트랙패드 스와이프
+    let swipeStartX = null;
+    lbStage.addEventListener("pointerdown", (e) => {
+      swipeStartX = e.clientX;
+    });
+    lbStage.addEventListener("pointerup", (e) => {
+      if (swipeStartX === null) return;
+      const dx = e.clientX - swipeStartX;
+      swipeStartX = null;
+      if (Math.abs(dx) > 42) {
+        stepSlide(dx < 0 ? 1 : -1);
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (!lbEl.classList.contains("open")) return;
+      if (e.key === "Escape") closeLightbox();
+      else if (e.key === "ArrowLeft") stepSlide(-1);
+      else if (e.key === "ArrowRight") stepSlide(1);
+    });
+
+    renderGrid();
+  </script>
+</body>
+</html>
